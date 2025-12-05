@@ -1,0 +1,1493 @@
+<!DOCTYPE html>
+<html lang="th">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Excel Visual Query Builder</title>
+
+    <link
+      href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css"
+      rel="stylesheet"
+    />
+
+    <link
+      rel="stylesheet"
+      href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"
+    />
+
+    <link
+      href="https://cdn.jsdelivr.net/npm/tabulator-tables@5.4.3/dist/css/tabulator.min.css"
+      rel="stylesheet"
+    />
+    <link
+      href="https://cdn.jsdelivr.net/npm/tabulator-tables@5.4.3/dist/css/tabulator_bootstrap5.min.css"
+      rel="stylesheet"
+    />
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/leader-line/1.0.7/leader-line.min.js"></script>
+
+    <style>
+      body {
+        background: #f0f2f5;
+        font-family: "Sarabun", sans-serif;
+        overflow-x: hidden;
+      }
+      .container-fluid {
+        padding: 20px;
+      }
+
+      /* Canvas Area */
+      #canvas-container {
+        position: relative;
+        width: 100%;
+        height: 600px;
+        background-color: #ffffff;
+        background-image: radial-gradient(#dee2e6 1px, transparent 1px);
+        background-size: 20px 20px;
+        border: 2px dashed #ccc;
+        border-radius: 8px;
+        overflow: hidden;
+        user-select: none;
+      }
+
+      /* Table Card */
+      .table-card {
+        position: absolute;
+        width: 260px; /* Wider to accommodate Aggregation Select */
+        background: white;
+        border: 1px solid #cce5ff;
+        box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+        border-radius: 6px;
+        z-index: 10;
+        display: flex;
+        flex-direction: column;
+      }
+      .table-header {
+        background: #0d6efd; /* Primary Blue */
+        color: white;
+        padding: 8px 12px;
+        font-weight: bold;
+        cursor: move; /* Drag handle */
+        border-radius: 6px 6px 0 0;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+      }
+      .table-body {
+        padding: 0;
+        max-height: 300px;
+        overflow-y: auto;
+      }
+      .field-item {
+        padding: 6px 10px;
+        border-bottom: 1px solid #f0f0f0;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        cursor: default; /* Changed from grab to default */
+      }
+      .field-item:hover {
+        background-color: #f8f9fa;
+      }
+      .field-left {
+        display: flex;
+        align-items: center;
+        overflow: hidden;
+        flex-grow: 1;
+      }
+      .field-item input[type="checkbox"] {
+        margin-right: 8px;
+        cursor: pointer;
+      }
+      .field-handle {
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        font-size: 0.9rem;
+        cursor: grab; /* Only the handle/text is draggable for join */
+      }
+      .agg-select {
+        font-size: 0.75rem;
+        padding: 2px;
+        width: 65px;
+        border: 1px solid #dee2e6;
+        border-radius: 4px;
+        margin-left: 5px;
+        color: #495057;
+      }
+
+      /* Sidebar */
+      .sidebar {
+        background: white;
+        padding: 15px;
+        border-radius: 8px;
+        box-shadow: 0 2px 4px rgba(0, 0, 0, 0.05);
+        height: 600px;
+        overflow-y: auto;
+      }
+      .table-list-item {
+        padding: 8px 12px;
+        margin-bottom: 8px;
+        background: #e9ecef;
+        border-radius: 4px;
+        cursor: pointer;
+        transition: all 0.2s;
+        display: flex;
+        align-items: center;
+      }
+      .table-list-item:hover {
+        background: #dee2e6;
+        transform: translateX(5px);
+      }
+
+      /* Loading Overlay */
+      .loading-overlay {
+        display: none;
+        position: fixed;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        background: rgba(255, 255, 255, 0.85);
+        z-index: 9999;
+        justify-content: center;
+        align-items: center;
+        flex-direction: column;
+      }
+
+      /* Connections */
+      .leader-line {
+        z-index: 1;
+      }
+
+      /* New Select All Checkbox Style */
+      .select-all-cb {
+        cursor: pointer;
+        width: 16px;
+        height: 16px;
+      }
+
+      /* Join Type Card Style */
+      .join-option-card {
+        cursor: pointer;
+        transition: all 0.2s;
+        border: 2px solid transparent;
+      }
+      .join-option-card:hover {
+        background-color: #f8f9fa;
+        border-color: #0d6efd;
+        transform: translateY(-2px);
+      }
+
+      /* Properties Modal Style */
+      .prop-label {
+        font-weight: 500;
+        color: #555;
+        margin-bottom: 4px;
+        font-size: 0.9rem;
+      }
+      .prop-input-group {
+        margin-bottom: 12px;
+      }
+      .filter-builder {
+        background-color: #eef2f7;
+        border: 1px solid #dee2e6;
+        border-radius: 6px;
+        padding: 10px;
+        margin-bottom: 8px;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="loading" class="loading-overlay">
+      <div
+        class="spinner-border text-primary"
+        role="status"
+        style="width: 3rem; height: 3rem"
+      ></div>
+      <h4 class="mt-3 text-primary" id="loadingText">Processing...</h4>
+    </div>
+
+    <div
+      class="modal fade"
+      id="alertModal"
+      tabindex="-1"
+      aria-labelledby="alertModalLabel"
+      aria-hidden="true"
+    >
+      <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+          <div class="modal-header" id="alertModalHeader">
+            <h5 class="modal-title" id="alertModalLabel">Message</h5>
+            <button
+              type="button"
+              class="btn-close"
+              data-bs-dismiss="modal"
+              aria-label="Close"
+            ></button>
+          </div>
+          <div class="modal-body text-center p-4">
+            <div id="alertIcon" class="mb-3"></div>
+            <p id="alertMessage" class="fs-5 m-0"></p>
+          </div>
+          <div class="modal-footer">
+            <button
+              type="button"
+              class="btn btn-secondary"
+              data-bs-dismiss="modal"
+            >
+              Close
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div
+      class="modal fade"
+      id="joinTypeModal"
+      tabindex="-1"
+      data-bs-backdrop="static"
+      aria-hidden="true"
+    >
+      <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+          <div class="modal-header bg-light">
+            <h5 class="modal-title">
+              <i class="fas fa-link me-2"></i>Select Join Type
+            </h5>
+            <button
+              type="button"
+              class="btn-close"
+              data-bs-dismiss="modal"
+              aria-label="Close"
+              onclick="cancelJoin()"
+            ></button>
+          </div>
+          <div class="modal-body">
+            <p class="text-center text-muted mb-4" id="joinDescription">
+              Connecting tables...
+            </p>
+
+            <div class="row g-3">
+              <div class="col-4">
+                <div
+                  class="card p-3 text-center join-option-card"
+                  onclick="confirmJoinType('INNER')"
+                >
+                  <div class="mb-2">
+                    <i
+                      class="fas fa-circle text-primary"
+                      style="margin-right: -10px"
+                    ></i
+                    ><i class="fas fa-circle text-primary"></i>
+                  </div>
+                  <strong>INNER</strong>
+                  <small class="text-muted d-block" style="font-size: 0.7rem"
+                    >Matches only</small
+                  >
+                </div>
+              </div>
+              <div class="col-4">
+                <div
+                  class="card p-3 text-center join-option-card"
+                  onclick="confirmJoinType('LEFT')"
+                >
+                  <div class="mb-2">
+                    <i
+                      class="fas fa-circle text-primary"
+                      style="margin-right: -10px"
+                    ></i
+                    ><i class="fas fa-circle text-secondary"></i>
+                  </div>
+                  <strong>LEFT</strong>
+                  <small class="text-muted d-block" style="font-size: 0.7rem"
+                    >All Left, match Right</small
+                  >
+                </div>
+              </div>
+              <div class="col-4">
+                <div
+                  class="card p-3 text-center join-option-card"
+                  onclick="confirmJoinType('RIGHT')"
+                >
+                  <div class="mb-2">
+                    <i
+                      class="fas fa-circle text-secondary"
+                      style="margin-right: -10px"
+                    ></i
+                    ><i class="fas fa-circle text-primary"></i>
+                  </div>
+                  <strong>RIGHT</strong>
+                  <small class="text-muted d-block" style="font-size: 0.7rem"
+                    >All Right, match Left</small
+                  >
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="modal-footer justify-content-center">
+            <small class="text-muted"
+              >SQLite limitation: RIGHT JOIN will be simulated or swapped if
+              possible.</small
+            >
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div
+      class="modal fade"
+      id="propertiesModal"
+      tabindex="-1"
+      aria-hidden="true"
+    >
+      <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+          <div class="modal-header">
+            <h5 class="modal-title fw-bold text-secondary">
+              <i class="fas fa-sliders-h me-2"></i>SELECTION PROPERTIES
+            </h5>
+            <button
+              type="button"
+              class="btn-close"
+              data-bs-dismiss="modal"
+              aria-label="Close"
+            ></button>
+          </div>
+          <div class="modal-body bg-light">
+            <div class="card p-3 border-0 shadow-sm">
+              <div class="mb-3">
+                <label class="prop-label fw-bold text-primary"
+                  >Filter Data (WHERE Clause):</label
+                >
+
+                <div class="filter-builder">
+                  <div class="row g-2 align-items-center">
+                    <div class="col-md-4">
+                      <select
+                        id="filterFieldSelect"
+                        class="form-select form-select-sm"
+                      >
+                        <option value="">(Select Column...)</option>
+                      </select>
+                    </div>
+                    <div class="col-md-2">
+                      <select
+                        id="filterOpSelect"
+                        class="form-select form-select-sm text-center fw-bold"
+                      >
+                        <option value="=">=</option>
+                        <option value="!=">≠</option>
+                        <option value=">">&gt;</option>
+                        <option value=">=">&ge;</option>
+                        <option value="<">&lt;</option>
+                        <option value="<=">&le;</option>
+                        <option value="LIKE">LIKE</option>
+                        <option value="NOT LIKE">NOT LIKE</option>
+                      </select>
+                    </div>
+                    <div class="col-md-4">
+                      <input
+                        type="text"
+                        id="filterValueInput"
+                        class="form-control form-control-sm"
+                        placeholder="Value"
+                      />
+                    </div>
+                    <div class="col-md-2">
+                      <button
+                        type="button"
+                        class="btn btn-sm btn-outline-primary w-100"
+                        onclick="addFilterCondition()"
+                      >
+                        <i class="fas fa-plus"></i> Add
+                      </button>
+                    </div>
+                  </div>
+                  <small
+                    class="text-muted mt-1 d-block"
+                    style="font-size: 0.75rem"
+                  >
+                    * Tip: For text values, quotes will be added automatically
+                    if omitted. Use % for wildcards with LIKE.
+                  </small>
+                </div>
+
+                <textarea
+                  id="propFilter"
+                  class="form-control form-control-sm font-monospace"
+                  rows="2"
+                  placeholder="SQL Conditions will appear here (e.g. Price > 100)"
+                ></textarea>
+              </div>
+
+              <hr />
+
+              <div class="row mb-2 align-items-center">
+                <div class="col-3 text-end">
+                  <label class="prop-label">Group Filter (Having):</label>
+                </div>
+                <div class="col-9">
+                  <div class="input-group input-group-sm">
+                    <input
+                      type="text"
+                      id="propHaving"
+                      class="form-control"
+                      placeholder="e.g. SUM_Price > 500"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div class="row mb-2 align-items-center">
+                <div class="col-3 text-end">
+                  <label class="prop-label">Select distinct:</label>
+                </div>
+                <div class="col-9">
+                  <select id="propDistinct" class="form-select form-select-sm">
+                    <option value="No">No</option>
+                    <option value="Yes">Yes</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="row align-items-center">
+                <div class="col-3 text-end">
+                  <label class="prop-label">Limit Rows:</label>
+                </div>
+                <div class="col-9">
+                  <input
+                    type="number"
+                    id="propLimit"
+                    class="form-control form-control-sm"
+                    placeholder="All"
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="modal-footer bg-light">
+            <button
+              type="button"
+              class="btn btn-secondary btn-sm"
+              data-bs-dismiss="modal"
+            >
+              Close
+            </button>
+            <button
+              type="button"
+              class="btn btn-primary btn-sm"
+              onclick="saveProperties()"
+            >
+              Apply Properties
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="container-fluid">
+      <div class="d-flex align-items-center mb-3">
+        <i class="fas fa-project-diagram fa-2x text-primary me-3"></i>
+        <h3 class="m-0">Excel Visual Query Builder</h3>
+      </div>
+
+      <div class="row">
+        <div class="col-md-3">
+          <div class="card mb-3">
+            <div class="card-header bg-dark text-white">
+              <i class="fas fa-upload me-2"></i> 1. Import Data
+            </div>
+            <div class="card-body">
+              <input
+                type="file"
+                id="fileInput"
+                class="form-control mb-2"
+                accept=".xlsx,.xls,.csv"
+              />
+              <button id="uploadBtn" class="btn btn-primary w-100" disabled>
+                <i class="fas fa-file-import"></i> Upload Excel/CSV
+              </button>
+              <div id="dbStatus" class="mt-2 text-muted small">
+                <i class="fas fa-circle-notch fa-spin"></i> Loading SQLite...
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header bg-secondary text-white">
+              <i class="fas fa-list me-2"></i> Tables
+            </div>
+            <div class="card-body p-2">
+              <p class="small text-muted mb-2">Click to add to canvas:</p>
+              <div id="tableList" class="d-flex flex-column">
+                <div class="text-center text-muted py-4">No tables yet</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="mt-3">
+            <button
+              id="clearCanvasBtn"
+              class="btn btn-outline-danger w-100 btn-sm"
+            >
+              <i class="fas fa-trash-alt me-2"></i> Clear Canvas
+            </button>
+          </div>
+        </div>
+
+        <div class="col-md-9">
+          <div class="card h-100">
+            <div
+              class="card-header bg-success text-white d-flex justify-content-between align-items-center"
+            >
+              <span
+                ><i class="fas fa-bezier-curve me-2"></i> 2. Visual
+                Builder</span
+              >
+              <div class="d-flex gap-2 align-items-center">
+                <button
+                  class="btn btn-light btn-sm text-secondary fw-bold border"
+                  onclick="openProperties()"
+                >
+                  <i class="fas fa-sliders-h me-1"></i> Properties / Filter
+                </button>
+                <div class="vr bg-white mx-1"></div>
+                <button
+                  id="runQueryBtn"
+                  class="btn btn-light btn-sm text-success fw-bold"
+                >
+                  <i class="fas fa-play me-1"></i> Run Query
+                </button>
+              </div>
+            </div>
+
+            <div class="card-body bg-light border-bottom p-2">
+              <div class="d-flex justify-content-between mb-1">
+                <small class="text-muted fw-bold">SQL Query:</small>
+                <div class="form-check form-switch">
+                  <input
+                    class="form-check-input"
+                    type="checkbox"
+                    id="manualModeToggle"
+                  />
+                  <label
+                    class="form-check-label small fw-bold text-primary"
+                    for="manualModeToggle"
+                    >Manual SQL Mode (Edit)</label
+                  >
+                </div>
+              </div>
+              <textarea
+                id="generatedSql"
+                class="form-control font-monospace small"
+                rows="1"
+                readonly
+                placeholder="Generated SQL will appear here..."
+              ></textarea>
+              <div
+                id="manualModeHint"
+                class="text-danger small mt-1"
+                style="display: none"
+              >
+                <i class="fas fa-exclamation-circle"></i> You are in Manual
+                Mode. The visual builder will not update this query until you
+                switch back.
+              </div>
+            </div>
+
+            <div class="card-body p-0" style="background: #f8f9fa">
+              <div id="canvas-container">
+                <div
+                  id="canvas-hint"
+                  class="position-absolute top-50 start-50 translate-middle text-center text-muted"
+                  style="pointer-events: none"
+                >
+                  <i class="fas fa-mouse-pointer fa-3x mb-3 opacity-25"></i>
+                  <p>1. Click table from left sidebar to add here.</p>
+                  <p>2. Drag column name to another table's column to JOIN.</p>
+                  <p>3. Check boxes to SELECT columns.</p>
+                  <p>4. Use dropdown for SUM/COUNT.</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="row mt-4">
+        <div class="col-12">
+          <div class="card" id="resultsCard">
+            <div
+              class="card-header bg-primary text-white d-flex justify-content-between align-items-center"
+            >
+              <span
+                ><i class="fas fa-table me-2"></i> 3. Results
+                <span id="resultCount" class="badge bg-light text-primary ms-2"
+                  >0</span
+                ></span
+              >
+              <div>
+                <button
+                  id="exportExcel"
+                  class="btn btn-sm btn-outline-light"
+                  disabled
+                >
+                  <i class="fas fa-file-excel"></i> Excel
+                </button>
+                <button
+                  id="exportJSON"
+                  class="btn btn-sm btn-outline-light"
+                  disabled
+                >
+                  <i class="fas fa-code"></i> JSON
+                </button>
+              </div>
+            </div>
+            <div class="card-body">
+              <div id="result-table"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.2/sql-wasm.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/tabulator-tables@5.4.3/dist/js/tabulator.min.js"></script>
+
+    <script>
+      // ===========================
+      // 1. STATE & INITIALIZATION
+      // ===========================
+      let db = null;
+      let SQL = null;
+      let activeTables = []; // { id, name, x, y, el }
+      let activeJoins = []; // { fromTableId, fromTable, fromCol, toTableId, toTable, toCol, lineObj, joinType }
+      let isManualMode = false;
+      let dragSourceCol = null;
+
+      // Global Query Settings (From Properties Modal)
+      let querySettings = {
+        where: "",
+        having: "",
+        distinct: "No",
+        limit: "",
+      };
+
+      // Temporary state for Join Modal
+      let pendingJoin = null;
+      let modalScrollCallback = null;
+
+      const config = {
+        locateFile: (filename) =>
+          `https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.2/${filename}`,
+      };
+
+      initSqlJs(config)
+        .then(function (sqlModule) {
+          SQL = sqlModule;
+          db = new SQL.Database();
+          updateStatus("success", "Ready.");
+          document.getElementById("uploadBtn").disabled = false;
+        })
+        .catch((err) => updateStatus("error", err.message));
+
+      function updateStatus(type, msg) {
+        const el = document.getElementById("dbStatus");
+        el.className =
+          type === "success"
+            ? "mt-2 text-success fw-bold"
+            : "mt-2 text-danger fw-bold";
+        el.innerHTML =
+          type === "success"
+            ? `<i class="fas fa-check-circle"></i> ${msg}`
+            : `<i class="fas fa-exclamation-triangle"></i> ${msg}`;
+      }
+
+      function showLoading(show, text = "Processing...") {
+        const el = document.getElementById("loading");
+        document.getElementById("loadingText").innerText = text;
+        el.style.display = show ? "flex" : "none";
+      }
+
+      // Helper function to show bootstrap modal with optional callback on close
+      function showAlertModal(type, title, message, onCloseCallback = null) {
+        const modalEl = document.getElementById("alertModal");
+        const modalHeader = document.getElementById("alertModalHeader");
+        const modalTitle = document.getElementById("alertModalLabel");
+        const modalMsg = document.getElementById("alertMessage");
+        const modalIcon = document.getElementById("alertIcon");
+
+        modalTitle.innerText = title;
+        modalMsg.innerText = message;
+        modalScrollCallback = onCloseCallback; // Store callback
+
+        // Remove old classes
+        modalHeader.classList.remove("bg-success", "bg-danger", "text-white");
+
+        if (type === "success") {
+          modalHeader.classList.add("bg-success", "text-white");
+          modalIcon.innerHTML =
+            '<i class="fas fa-check-circle fa-4x text-success"></i>';
+        } else {
+          modalHeader.classList.add("bg-danger", "text-white");
+          modalIcon.innerHTML =
+            '<i class="fas fa-times-circle fa-4x text-danger"></i>';
+        }
+
+        const bsModal = new bootstrap.Modal(modalEl);
+        bsModal.show();
+      }
+
+      // Listen for modal close to trigger scroll
+      document
+        .getElementById("alertModal")
+        .addEventListener("hidden.bs.modal", function () {
+          if (modalScrollCallback) {
+            modalScrollCallback();
+            modalScrollCallback = null;
+          }
+        });
+
+      // ===========================
+      // 2. UPLOAD & DB LOGIC
+      // ===========================
+      document.getElementById("fileInput").addEventListener("change", () => {
+        document.getElementById("uploadBtn").disabled =
+          !document.getElementById("fileInput").files[0];
+      });
+
+      document
+        .getElementById("uploadBtn")
+        .addEventListener("click", async () => {
+          const file = document.getElementById("fileInput").files[0];
+          if (!file) return alert("Please select a file.");
+          showLoading(true, "Importing Data...");
+
+          setTimeout(async () => {
+            try {
+              const data = await file.arrayBuffer();
+              const wb = XLSX.read(data);
+
+              // Clear existing tables and state
+              db.close();
+              db = new SQL.Database();
+              activeTables = [];
+              activeJoins.forEach((j) => j.lineObj.remove());
+              activeJoins = [];
+              querySettings = {
+                where: "",
+                having: "",
+                distinct: "No",
+                limit: "",
+              }; // Reset settings
+              document.getElementById("canvas-container").innerHTML = `
+                  <div id="canvas-hint" class="position-absolute top-50 start-50 translate-middle text-center text-muted" style="pointer-events: none;">
+                      <i class="fas fa-mouse-pointer fa-3x mb-3 opacity-25"></i>
+                      <p>1. Click table from left sidebar to add here.</p>
+                      <p>2. Drag column name to another table's column to JOIN.</p>
+                      <p>3. Check boxes to SELECT columns.</p>
+                      <p>4. Use dropdown for SUM/COUNT.</p>
+                  </div>`;
+              document.getElementById("tableList").innerHTML = "";
+              generateSQL(); // Clear SQL box
+
+              let sheetCount = 0;
+              for (const sheetName of wb.SheetNames) {
+                const ws = wb.Sheets[sheetName];
+                const jsonData = XLSX.utils.sheet_to_json(ws, {
+                  header: 1,
+                  defval: "",
+                });
+                if (!jsonData || jsonData.length < 2) continue;
+
+                const tableName =
+                  sheetName.replace(/[^a-zA-Z0-9_]/g, "_").trim() ||
+                  `Table_${Date.now()}`;
+                const headers = jsonData[0]
+                  .map((h) => String(h).trim() || `Col_${Date.now()}`)
+                  .filter((v, i, a) => a.indexOf(v) === i); // Ensure unique and non-empty
+
+                const colDefs = headers.map((h) => `"${h}" TEXT`).join(", ");
+                db.run(`CREATE TABLE "${tableName}" (${colDefs})`);
+
+                const placeholders = headers.map(() => "?").join(",");
+                const stmt = db.prepare(
+                  `INSERT INTO "${tableName}" VALUES (${placeholders})`
+                );
+                db.exec("BEGIN TRANSACTION");
+                for (let i = 1; i < jsonData.length; i++) {
+                  const row = jsonData[i];
+                  const rowData = headers.map((_, idx) =>
+                    row[idx] !== undefined ? String(row[idx]) : ""
+                  );
+                  stmt.run(rowData);
+                }
+                db.exec("COMMIT");
+                stmt.free();
+
+                const item = document.createElement("div");
+                item.className = "table-list-item";
+                item.innerHTML = `<i class="fas fa-table text-secondary me-2"></i> ${tableName}`;
+                item.onclick = () => addTableToCanvas(tableName, headers);
+                document.getElementById("tableList").appendChild(item);
+                sheetCount++;
+              }
+
+              if (sheetCount === 0) {
+                document.getElementById(
+                  "tableList"
+                ).innerHTML = `<div class="text-center text-muted py-4">No usable tables found.</div>`;
+              }
+
+              updateStatus("success", `Imported ${sheetCount} sheets.`);
+              showLoading(false);
+            } catch (err) {
+              console.error(err);
+              alert("Error: " + err.message);
+              updateStatus("error", "Import failed.");
+              showLoading(false);
+            }
+          }, 100);
+        });
+
+      // ===========================
+      // 3. VISUAL BUILDER LOGIC
+      // ===========================
+
+      function addTableToCanvas(tableName, columns) {
+        document.getElementById("canvas-hint").style.display = "none";
+
+        const canvas = document.getElementById("canvas-container");
+        const id = "tbl_" + Date.now();
+        const x = 50 + ((activeTables.length * 30) % 200);
+        const y = 50 + ((activeTables.length * 30) % 200);
+
+        const card = document.createElement("div");
+        card.className = "table-card";
+        card.id = id;
+        card.style.left = x + "px";
+        card.style.top = y + "px";
+        card.dataset.tableName = tableName;
+
+        // Header includes Select All Checkbox
+        const header = document.createElement("div");
+        header.className = "table-header";
+        header.innerHTML = `
+            <div class="d-flex align-items-center" style="overflow:hidden;">
+               <input type="checkbox" class="form-check-input select-all-cb me-2" title="Select All" onmousedown="event.stopPropagation()" onclick="toggleSelectAll('${id}', this)">
+               <span class="text-truncate"><i class="fas fa-table me-1"></i> ${tableName}</span>
+            </div>
+            <i class="fas fa-times text-white-50 ms-2" style="cursor:pointer;" onclick="removeTable('${id}')"></i>
+        `;
+
+        const body = document.createElement("div");
+        body.className = "table-body";
+
+        columns.forEach((col) => {
+          const row = document.createElement("div");
+          row.className = "field-item";
+          row.dataset.colName = col;
+
+          // Drag and Drop Logic for Joins
+          row.ondragover = (e) => e.preventDefault();
+          row.ondrop = (e) => {
+            e.preventDefault();
+            // Ensure dragSourceCol is not null, and not dropping onto itself
+            if (dragSourceCol && dragSourceCol.tableId !== id) {
+              // INSTEAD OF DIRECT JOIN, OPEN MODAL
+              openJoinModal(dragSourceCol, {
+                tableId: id,
+                tableName: tableName,
+                colName: col,
+                el: row,
+              });
+            }
+            dragSourceCol = null; // Clear drag source after drop attempt
+          };
+
+          // Left: Checkbox + Name (Draggable)
+          const leftDiv = document.createElement("div");
+          leftDiv.className = "field-left";
+
+          const check = document.createElement("input");
+          check.type = "checkbox";
+          check.className = "field-check";
+          check.dataset.table = tableName;
+          check.dataset.col = col;
+          check.onchange = generateSQL;
+
+          const span = document.createElement("span");
+          span.className = "field-handle";
+          span.innerText = col;
+          span.draggable = true;
+          span.ondragstart = (e) => {
+            dragSourceCol = {
+              tableId: id,
+              tableName: tableName,
+              colName: col,
+              el: row,
+            };
+            e.dataTransfer.effectAllowed = "link";
+          };
+
+          leftDiv.appendChild(check);
+          leftDiv.appendChild(span);
+
+          // Right: Aggregation Select
+          const select = document.createElement("select");
+          select.className = "agg-select form-select form-select-sm";
+          select.innerHTML = `
+                <option value="">-</option>
+                <option value="SUM">SUM</option>
+                <option value="COUNT">COUNT</option>
+                <option value="AVG">AVG</option>
+                <option value="MAX">MAX</option>
+                <option value="MIN">MIN</option>
+            `;
+          select.onchange = () => {
+            // Auto-check the box if an aggregation is selected
+            if (select.value !== "") check.checked = true;
+            generateSQL();
+          };
+
+          row.appendChild(leftDiv);
+          row.appendChild(select);
+          body.appendChild(row);
+        });
+
+        card.appendChild(header);
+        card.appendChild(body);
+        canvas.appendChild(card);
+
+        makeDraggable(card, header);
+
+        activeTables.push({ id, name: tableName, el: card });
+        generateSQL();
+      }
+
+      // Handle Select All
+      function toggleSelectAll(tableId, checkbox) {
+        const table = document.getElementById(tableId);
+        if (table) {
+          const checks = table.querySelectorAll(".field-check");
+          checks.forEach((c) => (c.checked = checkbox.checked));
+          generateSQL();
+        }
+      }
+
+      function removeTable(id) {
+        // Remove associated lines
+        activeJoins.forEach((j) => {
+          if (j.fromTableId === id || j.toTableId === id) {
+            j.lineObj.remove();
+          }
+        });
+        activeJoins = activeJoins.filter(
+          (j) => j.fromTableId !== id && j.toTableId !== id
+        );
+
+        const el = document.getElementById(id);
+        if (el) el.remove();
+
+        activeTables = activeTables.filter((t) => t.id !== id);
+        generateSQL();
+      }
+
+      document.getElementById("clearCanvasBtn").onclick = () => {
+        activeJoins.forEach((j) => j.lineObj.remove());
+        activeJoins = [];
+        querySettings = { where: "", having: "", distinct: "No", limit: "" };
+        document.getElementById("canvas-container").innerHTML = `
+            <div id="canvas-hint" class="position-absolute top-50 start-50 translate-middle text-center text-muted" style="pointer-events: none;">
+                <i class="fas fa-mouse-pointer fa-3x mb-3 opacity-25"></i>
+                <p>1. Click table from left sidebar to add here.</p>
+                <p>2. Drag column name to another table's column to JOIN.</p>
+                <p>3. Check boxes to SELECT columns.</p>
+                <p>4. Use dropdown for SUM/COUNT.</p>
+            </div>`;
+        activeTables = [];
+        generateSQL();
+      };
+
+      // --- Draggable Logic ---
+      function makeDraggable(el, handle) {
+        let isDragging = false;
+        let startX, startY, initialLeft, initialTop;
+
+        handle.onmousedown = (e) => {
+          if (
+            e.target.tagName === "INPUT" ||
+            e.target.classList.contains("fa-times")
+          )
+            return;
+
+          isDragging = true;
+          startX = e.clientX;
+          startY = e.clientY;
+          initialLeft = el.offsetLeft;
+          initialTop = el.offsetTop;
+          el.style.zIndex = 100;
+          document.addEventListener("mousemove", onMouseMove);
+          document.addEventListener("mouseup", onMouseUp);
+        };
+
+        function onMouseMove(e) {
+          if (!isDragging) return;
+          const dx = e.clientX - startX;
+          const dy = e.clientY - startY;
+
+          const canvasRect = document
+            .getElementById("canvas-container")
+            .getBoundingClientRect();
+          const newLeft = Math.max(
+            0,
+            Math.min(initialLeft + dx, canvasRect.width - el.offsetWidth)
+          );
+          const newTop = Math.max(
+            0,
+            Math.min(initialTop + dy, canvasRect.height - el.offsetHeight)
+          );
+
+          el.style.left = newLeft + "px";
+          el.style.top = newTop + "px";
+          repositionLines();
+        }
+
+        function onMouseUp() {
+          isDragging = false;
+          el.style.zIndex = 10;
+          document.removeEventListener("mousemove", onMouseMove);
+          document.removeEventListener("mouseup", onMouseUp);
+          generateSQL();
+        }
+      }
+
+      // --- JOIN LOGIC WITH POPUP ---
+
+      function openJoinModal(source, target) {
+        // Prevent joining a table to itself
+        if (source.tableId === target.tableId) return;
+
+        // Check for existing join
+        const exists = activeJoins.find(
+          (j) =>
+            (j.fromTableId === source.tableId &&
+              j.toTableId === target.tableId) ||
+            (j.fromTableId === target.tableId && j.toTableId === source.tableId)
+        );
+        if (exists) {
+          return;
+        }
+
+        pendingJoin = { source, target };
+        document.getElementById(
+          "joinDescription"
+        ).innerText = `${source.tableName}.${source.colName}  🔗  ${target.tableName}.${target.colName}`;
+
+        const modal = new bootstrap.Modal(
+          document.getElementById("joinTypeModal")
+        );
+        modal.show();
+      }
+
+      function confirmJoinType(type) {
+        if (!pendingJoin) return;
+        finalizeJoin(pendingJoin.source, pendingJoin.target, type);
+        pendingJoin = null;
+
+        // Hide modal
+        const modalEl = document.getElementById("joinTypeModal");
+        const modal = bootstrap.Modal.getInstance(modalEl);
+        modal.hide();
+      }
+
+      function cancelJoin() {
+        pendingJoin = null;
+      }
+
+      function finalizeJoin(source, target, joinType) {
+        const line = new LeaderLine(
+          source.el.querySelector(".field-handle"),
+          target.el.querySelector(".field-handle"),
+          {
+            color: joinType === "INNER" ? "#0d6efd" : "#28a745", // Blue for Inner, Green for Left/Right
+            size: 3,
+            path: "grid",
+            startSocket: "right",
+            endSocket: "left",
+            dash: { animation: true },
+            endPlug: "arrow3",
+            endPlugSize: 0.8,
+            middleLabel: LeaderLine.captionLabel(joinType, {
+              color: "black",
+              outlineColor: "white",
+            }),
+          }
+        );
+
+        line.setOptions({
+          endLabel: LeaderLine.captionLabel("X", {
+            color: "#dc3545",
+            outlineColor: "white",
+            fontFamily: "Arial",
+            fontSize: 14,
+            text: "❌",
+            offset: [0, -10],
+          }),
+        });
+
+        activeJoins.push({
+          fromTableId: source.tableId,
+          fromTable: source.tableName,
+          fromCol: source.colName,
+          toTableId: target.tableId,
+          toTable: target.tableName,
+          toCol: target.colName,
+          lineObj: line,
+          joinType: joinType,
+        });
+
+        generateSQL();
+      }
+
+      function repositionLines() {
+        activeJoins.forEach((j) => j.lineObj.position());
+      }
+
+      document.getElementById("canvas-container").addEventListener(
+        "scroll",
+        () => {
+          repositionLines();
+        },
+        true
+      );
+
+      // ===========================
+      // 4. PROPERTIES & FILTER LOGIC
+      // ===========================
+      function openProperties() {
+        // Populate Column Select for Filter
+        const select = document.getElementById("filterFieldSelect");
+        select.innerHTML = '<option value="">(Select Column...)</option>';
+
+        activeTables.forEach((t) => {
+          // Iterate fields in each table card
+          const fields = t.el.querySelectorAll(".field-handle");
+          fields.forEach((f) => {
+            const colName = f.innerText;
+            const val = `"${t.name}"."${colName}"`;
+            const option = document.createElement("option");
+            option.value = val;
+            option.text = `${t.name}.${colName}`;
+            select.appendChild(option);
+          });
+        });
+
+        const modal = new bootstrap.Modal(
+          document.getElementById("propertiesModal")
+        );
+        modal.show();
+      }
+
+      function addFilterCondition() {
+        const field = document.getElementById("filterFieldSelect").value;
+        const op = document.getElementById("filterOpSelect").value;
+        let val = document.getElementById("filterValueInput").value;
+
+        if (!field) {
+          alert("Please select a column.");
+          return;
+        }
+        if (!val) {
+          alert("Please enter a value.");
+          return;
+        }
+
+        let condition = "";
+        const numericOps = [">", ">=", "<", "<=", "="]; // Operators that might need numeric conversion
+
+        // ตรวจสอบว่าเป็นตัวเลขหรือไม่ และ Operator เหมาะสมหรือไม่
+        // isNaN(val) จะเป็น false ถ้า val เป็นตัวเลข
+        if (!isNaN(val) && val.trim() !== "" && numericOps.includes(op)) {
+          // กรณีเปรียบเทียบตัวเลข: ใช้ CAST(... AS REAL) เพื่อแปลง Text เป็นตัวเลขก่อนเทียบ
+          // เช่น CAST("Price" AS REAL) > 500
+          condition = `CAST(${field} AS REAL) ${op} ${val}`;
+        } else {
+          // กรณีเป็นข้อความ หรือ LIKE: ใส่ Single Quote ครอบค่า (ถ้ายังไม่มี)
+          if (!val.startsWith("'") && !val.startsWith('"')) {
+            val = `'${val}'`;
+          }
+          condition = `${field} ${op} ${val}`;
+        }
+
+        const currentFilter = document
+          .getElementById("propFilter")
+          .value.trim();
+
+        if (currentFilter) {
+          document.getElementById(
+            "propFilter"
+          ).value = `${currentFilter} AND ${condition}`;
+        } else {
+          document.getElementById("propFilter").value = condition;
+        }
+
+        // Clear input for next
+        document.getElementById("filterValueInput").value = "";
+      }
+
+      function saveProperties() {
+        const filterVal = document.getElementById("propFilter").value;
+        const havingVal = document.getElementById("propHaving").value;
+        const distinctVal = document.getElementById("propDistinct").value;
+        const limitVal = document.getElementById("propLimit").value;
+
+        querySettings = {
+          where: filterVal.trim(),
+          having: havingVal.trim(),
+          distinct: distinctVal,
+          limit: limitVal.trim(),
+        };
+
+        generateSQL();
+
+        // Close modal
+        const modalEl = document.getElementById("propertiesModal");
+        const modal = bootstrap.Modal.getInstance(modalEl);
+        modal.hide();
+      }
+
+      // ===========================
+      // 5. QUERY GENERATION
+      // ===========================
+
+      // Manual Mode Toggle
+      document
+        .getElementById("manualModeToggle")
+        .addEventListener("change", (e) => {
+          isManualMode = e.target.checked;
+          const sqlBox = document.getElementById("generatedSql");
+          const hint = document.getElementById("manualModeHint");
+
+          if (isManualMode) {
+            sqlBox.removeAttribute("readonly");
+            sqlBox.classList.add("bg-white", "border-primary");
+            hint.style.display = "block";
+          } else {
+            sqlBox.setAttribute("readonly", true);
+            sqlBox.classList.remove("bg-white", "border-primary");
+            hint.style.display = "none";
+            generateSQL(); // Revert to visual state
+          }
+        });
+
+      function generateSQL() {
+        if (isManualMode) return;
+
+        if (activeTables.length === 0) {
+          document.getElementById("generatedSql").value = "";
+          return;
+        }
+
+        const checkboxes = document.querySelectorAll(".field-check:checked");
+        let selectParts = [];
+        let groupByParts = [];
+        let hasAggregate = false;
+
+        checkboxes.forEach((cb) => {
+          const table = cb.dataset.table;
+          const col = cb.dataset.col;
+          const row = cb.closest(".field-item");
+          const aggSelect = row.querySelector(".agg-select");
+          const aggFunc = aggSelect ? aggSelect.value : "";
+
+          const safeTable = `"${table.replace(/"/g, '""')}"`;
+          const safeCol = `"${col.replace(/"/g, '""')}"`;
+
+          if (aggFunc) {
+            hasAggregate = true;
+            selectParts.push(
+              `${aggFunc}(${safeTable}.${safeCol}) AS "${aggFunc}_${col}"`
+            );
+          } else {
+            selectParts.push(`${safeTable}.${safeCol}`);
+            groupByParts.push(`${safeTable}.${safeCol}`);
+          }
+        });
+
+        if (selectParts.length === 0) selectParts.push("*");
+
+        // DISTINCT
+        const selectKeyword =
+          querySettings.distinct === "Yes" ? "SELECT DISTINCT" : "SELECT";
+
+        // --- Joins Logic ---
+        if (activeTables.length === 0) return;
+
+        let primaryTableObj = activeTables[0];
+        let primaryTable = primaryTableObj.name;
+        let fromClause = `"${primaryTable}"`;
+        let usedTables = new Set([primaryTable]);
+        let joinsSQL = "";
+
+        let joinsToProcess = [...activeJoins];
+
+        while (joinsToProcess.length > 0) {
+          let foundMatch = false;
+
+          for (let i = 0; i < joinsToProcess.length; i++) {
+            const j = joinsToProcess[i];
+
+            let joinKeyword =
+              j.joinType === "INNER" ? "INNER JOIN" : "LEFT JOIN";
+
+            if (usedTables.has(j.fromTable) && !usedTables.has(j.toTable)) {
+              if (j.joinType === "RIGHT") joinKeyword = "LEFT JOIN";
+              joinsSQL += `\n${joinKeyword} "${j.toTable}" ON "${j.fromTable}"."${j.fromCol}" = "${j.toTable}"."${j.toCol}"`;
+              usedTables.add(j.toTable);
+              joinsToProcess.splice(i, 1);
+              foundMatch = true;
+              break;
+            } else if (
+              usedTables.has(j.toTable) &&
+              !usedTables.has(j.fromTable)
+            ) {
+              joinsSQL += `\n${joinKeyword} "${j.fromTable}" ON "${j.toTable}"."${j.toCol}" = "${j.fromTable}"."${j.fromCol}"`;
+              usedTables.add(j.fromTable);
+              joinsToProcess.splice(i, 1);
+              foundMatch = true;
+              break;
+            }
+          }
+
+          if (!foundMatch) break;
+        }
+
+        let sql = `${selectKeyword} ${selectParts.join(
+          ", "
+        )}\nFROM ${fromClause}${joinsSQL}`;
+
+        // WHERE
+        if (querySettings.where) {
+          sql += `\nWHERE ${querySettings.where}`;
+        }
+
+        // GROUP BY
+        if (hasAggregate && groupByParts.length > 0) {
+          sql += `\nGROUP BY ${groupByParts.join(", ")}`;
+        }
+
+        // HAVING
+        if (querySettings.having) {
+          sql += `\nHAVING ${querySettings.having}`;
+        }
+
+        // LIMIT
+        if (querySettings.limit) {
+          sql += `\nLIMIT ${querySettings.limit}`;
+        }
+
+        document.getElementById("generatedSql").value = sql;
+      }
+
+      // ===========================
+      // 6. RUN & EXPORT
+      // ===========================
+      document.getElementById("runQueryBtn").onclick = () => {
+        const sql = document.getElementById("generatedSql").value;
+        if (!sql) return alert("Query is empty");
+
+        try {
+          const res = db.exec(sql);
+          if (!res.length) {
+            document.getElementById("result-table").innerHTML =
+              "<div class='p-3 text-center'>No results found</div>";
+            document.getElementById("resultCount").innerText = "0";
+            document.getElementById("exportExcel").disabled = true;
+            document.getElementById("exportJSON").disabled = true;
+
+            showAlertModal(
+              "success",
+              "Query Executed",
+              "Query ran successfully but returned 0 rows.",
+              () => {
+                document
+                  .getElementById("resultsCard")
+                  .scrollIntoView({ behavior: "smooth" });
+              }
+            );
+            return;
+          }
+
+          const cols = res[0].columns;
+          const vals = res[0].values;
+
+          const tableData = vals.map((r) => {
+            let obj = {};
+            cols.forEach((c, i) => (obj[c] = r[i]));
+            return obj;
+          });
+
+          document.getElementById("resultCount").innerText = tableData.length;
+
+          new Tabulator("#result-table", {
+            data: tableData,
+            autoColumns: true,
+            layout: "fitDataFill",
+            height: "400px",
+            pagination: "local",
+            paginationSize: 20,
+          });
+
+          document.getElementById("exportExcel").disabled = false;
+          document.getElementById("exportJSON").disabled = false;
+
+          showAlertModal(
+            "success",
+            "Success",
+            `Query executed successfully! Found ${tableData.length} rows.`,
+            () => {
+              document
+                .getElementById("resultsCard")
+                .scrollIntoView({ behavior: "smooth" });
+            }
+          );
+
+          document.getElementById("exportExcel").onclick = () => {
+            const ws = XLSX.utils.json_to_sheet(tableData);
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, "QueryResults");
+            XLSX.writeFile(wb, "results.xlsx");
+          };
+
+          document.getElementById("exportJSON").onclick = () => {
+            const blob = new Blob([JSON.stringify(tableData, null, 2)], {
+              type: "application/json",
+            });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = "results.json";
+            a.click();
+          };
+        } catch (e) {
+          console.error(e);
+          showAlertModal("error", "SQL Error", e.message);
+        }
+      };
+
+      // ===========================
+      // 7. INITIAL SETUP
+      // ===========================
+      window.onload = function () {
+        if (!document.getElementById("fileInput").files[0]) {
+          document.getElementById("uploadBtn").disabled = true;
+        }
+      };
+    </script>
+  </body>
+</html>
